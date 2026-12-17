@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
@@ -159,6 +160,34 @@ public sealed class RoomsWeeklyBookingCountTests
 
         Assert.That(await client.GetStringAsync("/offices"), Does.Not.Contain(Field));
         Assert.That(await client.GetStringAsync("/bookings?mine=true"), Does.Not.Contain(Field));
+    }
+
+    // Warsaw day 2026-12-01: 2026-11-30T23:00Z .. 2026-12-01T23:00Z.
+    [Test]
+    public async Task Availability_lists_only_bookings_overlapping_the_requested_day()
+    {
+        using var app = new ApiFactory();
+        using var client = CreateClient(app);
+        await ReplaceBookings(
+            app,
+            Booking(1, "2026-11-30T09:00:00Z", "2026-11-30T10:00:00Z"),
+            Booking(1, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z")
+        );
+
+        var slots = await client.GetFromJsonAsync<JsonElement[]>(
+            "/rooms/1/availability?date=2026-12-01"
+        );
+
+        Assert.That(
+            slots!.Select(s =>
+                DateTimeOffset.Parse(
+                    s.GetProperty("startsAtUtc").GetString()!,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal
+                )
+            ),
+            Is.EqualTo(new[] { DateTimeOffset.Parse("2026-12-01T09:00:00Z") })
+        );
     }
 
     [TestCase("2026-03-23T04:59:59.9999999Z", 0)]
